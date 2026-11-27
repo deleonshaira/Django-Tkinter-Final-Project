@@ -1,0 +1,47 @@
+
+# ==============================
+# PYTHON VIRTUAL ENVIRONMENT
+# ==============================
+.venv/
+venv/
+env/
+
+# ==============================
+# PYTHON CACHE FILES
+# ==============================
+__pycache__/
+*.py[cod]
+*$py.class
+
+# ==============================
+# DJANGO TEMPORARY FILES
+# ==============================
+*.log
+local_settings.py
+
+# ==============================
+# ENVIRONMENT VARIABLES / SECRETS
+# ==============================
+.env
+.env.*
+!.env.example
+
+# ==============================
+# SQLITE DATABASE
+# Temporarily exclude until database review
+# ==============================
+db.sqlite3
+db.sqlite3-journal
+
+# ==============================
+# VISUAL STUDIO CODE / IDE
+# ==============================
+.vscode/
+.idea/
+
+# ==============================
+# OPERATING SYSTEM FILES
+# ==============================
+.DS_Store
+Thumbs.db
+Desktop.ini
