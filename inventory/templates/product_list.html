@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="card">
+    <h2>Add New Product</h2>
+    <form method="POST">
+        {% csrf_token %}
+        <div class="form-grid">{{ form.as_p }}</div>
+        <div class="form-actions"><button type="submit">Add to Catalog</button></div>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Store Catalog</h3>
+    <div class="filters">
+        <a class="pill {% if not selected_category %}active{% endif %}" href="{% url 'product_list' %}">All</a>
+        {% for value, label in categories %}
+            <a class="pill {% if selected_category == value %}active{% endif %}" href="?category={{ value }}">{{ label }}</a>
+        {% endfor %}
+    </div>
+
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr>
+                <th>Product</th><th>Category</th><th>Size</th>
+                <th>Color</th><th>Price</th><th>Stock</th><th></th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for p in products %}
+            <tr>
+                <td><strong>{{ p.name }}</strong></td>
+                <td>{{ p.get_category_display }}</td>
+                <td>{{ p.size }}</td>
+                <td>{{ p.color }}</td>
+                <td>&#8369;{{ p.price }}</td>
+                <td>
+                    {% if p.quantity <= low_stock_limit %}
+                        <span class="badge badge-low">{{ p.quantity }} &middot; Low</span>
+                    {% else %}
+                        <span class="badge badge-ok">{{ p.quantity }}</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <form method="POST" action="{% url 'product_delete' p.id %}"
+                          onsubmit="return confirm('Delete this product?');">
+                        {% csrf_token %}
+                        <button type="submit" class="danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+        {% empty %}
+            <tr><td colspan="7">No products found.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+{% endblock %}

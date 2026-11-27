@@ -1,476 +1,320 @@
+import os
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox, ttk
 import requests
-from PIL import Image, ImageDraw, ImageTk  # Pillow for image handling
+from PIL import Image, ImageTk  # Pillow for image handling
 
-API_URL = "http://127.0.0.1:8000/api/items/"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+LOGO_PATH = os.path.join(BASE_DIR, "inventory", "static", "img", "logo.png")
 
-# ---------- Design tokens (same palette as the Django style.css) ----------
-PRIMARY = "#403366"
-PRIMARY_DARK = "#32284F"
-PRIMARY_LIGHT = "#5A4B86"
-SECONDARY = "#EDEAF5"
-BG = "#F7F6F3"
-CARD = "#FFFFFF"
-TEXT = "#252332"
-MUTED = "#6B6878"
-BORDER = "#E8E5EC"
-INPUT_BORDER = "#D3CFDB"
-SUCCESS_BG = "#E3F5EC"
-SUCCESS_TEXT = "#0F7A4F"
-DANGER = "#DC5252"
-DANGER_BG = "#FBEAEA"
-DANGER_TEXT = "#B93A3A"
-
+# --- Color palette: pink, red, blue, yellow ---
+BLUE, BLUE_DARK, BLUE_SOFT = "#1f3fae", "#162d82", "#e8edfc"
+PINK, PINK_SOFT, PINK_LINE = "#ff5c9d", "#fff0f6", "#f6d5e3"
+RED, RED_BG = "#d92d3a", "#fde8ea"
+YELLOW = "#ffc933"
+TEXT, TEXT_SOFT, WHITE = "#1b1f3b", "#666a8a", "#ffffff"
 FONT = "Segoe UI"
-MAX_NAME_LENGTH = 100        # same limit as the Item.name field in Django
-MAX_QUANTITY = 2147483647    # largest value a Django IntegerField can hold
+
+API_URL = "http://127.0.0.1:8000/api/products/"
+CATEGORIES = ["tops", "bottoms", "outerwear", "dresses", "footwear", "accessories"]
+SIZES = ["XS", "S", "M", "L", "XL", "XXL", "FREE"]
+LOW_STOCK_LIMIT = 5
 
 
 class AdminDashboard:
     def __init__(self, root):
         self.root = root
-        self.root.title("Inventory Management - Admin Dashboard")
-        self.root.geometry("960x680")
-        self.root.minsize(780, 560)
-        self.root.configure(bg=BG)
-        self.items_by_id = {}  # remembers id -> name so Delete can show the name
+        self.root.title("Threadline Clothing Co. - Admin Dashboard")
+        self.root.geometry("820x740")
+        self.root.minsize(720, 620)
+        self.root.configure(bg=PINK_SOFT)
 
         self.setup_styles()
 
         # 1. Menu System with tearoff=0
         menubar = tk.Menu(self.root)
         file_menu = tk.Menu(menubar, tearoff=0)
-        file_menu.add_command(label="Refresh Data", accelerator="F5",
-                              command=self.fetch_items)
-        file_menu.add_command(label="About System",
-                              command=self.open_about_window)
+        file_menu.add_command(label="Refresh Catalog", command=self.fetch_products)
+        file_menu.add_command(label="About System", command=self.open_about_window)
         file_menu.add_separator()
         file_menu.add_command(label="Exit", command=self.root.quit)
         menubar.add_cascade(label="File", menu=file_menu)
         self.root.config(menu=menubar)
-        self.root.bind("<F5>", lambda event: self.fetch_items())
 
-        # The root window uses grid: 5 rows stacked top to bottom.
-        # Only row 3 (the inventory list) stretches when the window grows.
-        self.root.grid_columnconfigure(0, weight=1)
-        self.root.grid_rowconfigure(3, weight=1)
+        # 2. Pillow logo banner
+        banner = tk.Frame(self.root, bg=BLUE)
+        banner.pack(fill="x")
+        try:
+            logo = Image.open(LOGO_PATH).convert("RGBA")
+            logo.thumbnail((48, 48))
+            self.logo_img = ImageTk.PhotoImage(logo)  # keep a reference
+            tk.Label(banner, image=self.logo_img, bg=BLUE).pack(
+                side="left", padx=(18, 10), pady=10)
+            self.root.iconphoto(True, self.logo_img)
+        except (FileNotFoundError, OSError):
+            pass  # app still runs if the logo is missing
+        tk.Label(banner, text="THREADLINE", fg=YELLOW, bg=BLUE,
+                 font=("Georgia", 18, "bold")).pack(side="left")
+        tk.Label(banner, text="Store Control Panel", fg="#dbe4ff", bg=BLUE,
+                 font=(FONT, 10)).pack(side="left", padx=12)
+        # four-color stripe under the banner
+        stripe = tk.Frame(self.root, height=4)
+        stripe.pack(fill="x")
+        for color in (PINK, RED, YELLOW, "#4da3ff"):
+            tk.Frame(stripe, bg=color, height=4).pack(side="left", fill="x", expand=True)
 
-        self.build_header()      # row 0
-        self.build_summary()     # row 1
-        self.build_form()        # row 2
-        self.build_list()        # row 3
-        self.build_status_bar()  # row 4
+        # 3. Product form card with real-time validation (trace_add)
+        card_edge = tk.Frame(self.root, bg=PINK)  # pink top edge
+        card_edge.pack(fill="x", padx=24, pady=(18, 6))
+        card = ttk.Frame(card_edge, style="Card.TFrame", padding=(20, 14, 20, 16))
+        card.pack(fill="x", pady=(4, 0))
 
-        self.fetch_items()
+        ttk.Label(card, text="Add New Product", style="CardHeading.TLabel").pack(
+            anchor="w", pady=(0, 8))
 
-    # ------------------------------------------------------------------
-    # STYLING (ttk.Style)
-    # ------------------------------------------------------------------
-    def setup_styles(self):
-        # ttk.Style lets us give every ttk widget a custom look.
-        # The "clam" theme is used because the default Windows theme
-        # ignores most color settings.
-        style = ttk.Style(self.root)
-        style.theme_use("clam")
-
-        def button(name, bg, fg, border, hover, padding, size=10):
-            style.configure(name, font=(FONT, size, "bold"), background=bg,
-                            foreground=fg, bordercolor=border, lightcolor=border,
-                            darkcolor=border, focuscolor=bg, padding=padding,
-                            relief="flat")
-            style.map(name, background=[("active", hover), ("pressed", hover)],
-                      bordercolor=[("active", hover)],
-                      lightcolor=[("active", hover)],
-                      darkcolor=[("active", hover)])
-
-        button("Primary.TButton", PRIMARY, "#FFFFFF", PRIMARY, PRIMARY_DARK, (20, 9))
-        button("Secondary.TButton", CARD, TEXT, INPUT_BORDER, SECONDARY, (18, 9))
-        button("Header.TButton", PRIMARY_LIGHT, "#FFFFFF", PRIMARY_LIGHT, "#6D5E9C", (16, 8))
-        button("Danger.TButton", DANGER_BG, DANGER_TEXT, DANGER_BG, "#F5D3D3", (12, 5), 9)
-
-        def entry(name, border_color, focus_color):
-            style.configure(name, fieldbackground=CARD, foreground=TEXT,
-                            bordercolor=border_color, lightcolor=border_color,
-                            darkcolor=border_color, insertcolor=TEXT, padding=8)
-            style.map(name, bordercolor=[("focus", focus_color)],
-                      lightcolor=[("focus", focus_color)],
-                      darkcolor=[("focus", focus_color)])
-
-        entry("Field.TEntry", INPUT_BORDER, PRIMARY)    # normal input
-        entry("Invalid.TEntry", DANGER, DANGER)         # input with an error
-
-        style.configure("Vertical.TScrollbar", troughcolor=BG, background=INPUT_BORDER,
-                        bordercolor=BG, lightcolor=INPUT_BORDER,
-                        darkcolor=INPUT_BORDER, arrowcolor=MUTED, relief="flat")
-        style.map("Vertical.TScrollbar", background=[("active", MUTED)])
-
-    def make_logo(self):
-        # Pillow draws a small logo, then ImageTk turns it into an image Tkinter can show.
-        # It is drawn at 2x size and shrunk, which makes the edges smooth.
-        img = Image.new("RGBA", (88, 88), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
-        draw.rounded_rectangle([0, 0, 87, 87], radius=24, fill=(255, 255, 255, 255))
-        box = [(44, 16), (68, 30), (68, 58), (44, 72), (20, 58), (20, 30), (44, 16)]
-        draw.line(box, fill=PRIMARY, width=6, joint="curve")
-        draw.line([(20, 30), (44, 44), (68, 30)], fill=PRIMARY, width=6, joint="curve")
-        draw.line([(44, 44), (44, 72)], fill=PRIMARY, width=6)
-        return ImageTk.PhotoImage(img.resize((44, 44), Image.LANCZOS))
-
-    # ------------------------------------------------------------------
-    # BUILDING THE SCREEN
-    # ------------------------------------------------------------------
-    def build_header(self):
-        header = tk.Frame(self.root, bg=PRIMARY)
-        header.grid(row=0, column=0, sticky="ew")
-
-        self.logo_img = self.make_logo()  # keep a reference or Tkinter drops the image
-        tk.Label(header, image=self.logo_img, bg=PRIMARY).pack(
-            side="left", padx=(24, 12), pady=14)
-
-        title_box = tk.Frame(header, bg=PRIMARY)
-        title_box.pack(side="left")
-        tk.Label(title_box, text="Inventory Management", font=(FONT, 15, "bold"),
-                 fg="#FFFFFF", bg=PRIMARY).pack(anchor="w")
-        tk.Label(title_box, text="ADMIN CONTROL PANEL", font=(FONT, 8, "bold"),
-                 fg="#CFC8E6", bg=PRIMARY).pack(anchor="w")
-
-        # Refresh is now one click away (it is still in the File menu too)
-        ttk.Button(header, text="Refresh Data", style="Header.TButton",
-                   command=self.fetch_items).pack(side="right", padx=24)
-
-    def build_summary(self):
-        wrap = tk.Frame(self.root, bg=BG)
-        wrap.grid(row=1, column=0, sticky="ew", padx=24, pady=(20, 0))
-        wrap.grid_columnconfigure((0, 1), weight=1, uniform="cards")
-
-        # StringVars: when we .set() them, the label on screen updates by itself
-        self.total_items_var = tk.StringVar(value="-")
-        self.total_qty_var = tk.StringVar(value="-")
-        self.make_card(wrap, 0, "Total Items", self.total_items_var)
-        self.make_card(wrap, 1, "Total Quantity", self.total_qty_var)
-
-    def make_card(self, parent, column, caption, variable):
-        card = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
-        card.grid(row=0, column=column, sticky="ew",
-                  padx=(0, 10) if column == 0 else (10, 0))
-        tk.Label(card, textvariable=variable, font=(FONT, 24, "bold"),
-                 bg=CARD, fg=TEXT, anchor="w").pack(fill="x", padx=20, pady=(14, 0))
-        tk.Label(card, text=caption, font=(FONT, 10), bg=CARD, fg=MUTED,
-                 anchor="w").pack(fill="x", padx=20, pady=(0, 14))
-
-    def build_form(self):
-        card = tk.Frame(self.root, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
-        card.grid(row=2, column=0, sticky="ew", padx=24, pady=(16, 0))
-        card.grid_columnconfigure(0, weight=3, uniform="fields")
-        card.grid_columnconfigure(1, weight=1, uniform="fields")
-
-        tk.Label(card, text="Add New Record", font=(FONT, 12, "bold"), bg=CARD,
-                 fg=TEXT).grid(row=0, column=0, columnspan=3, sticky="w", padx=20, pady=(16, 0))
-        tk.Label(card, text="Enter the item name and quantity, then send it to the Django API.",
-                 font=(FONT, 9), bg=CARD, fg=MUTED).grid(
-            row=1, column=0, columnspan=3, sticky="w", padx=20)
-
-        tk.Label(card, text="Item Name:", font=(FONT, 10, "bold"), bg=CARD,
-                 fg=TEXT).grid(row=2, column=0, sticky="w", padx=20, pady=(12, 4))
-        tk.Label(card, text="Quantity:", font=(FONT, 10, "bold"), bg=CARD,
-                 fg=TEXT).grid(row=2, column=1, sticky="w", padx=(0, 10), pady=(12, 4))
+        form = ttk.Frame(card, style="Card.TFrame")
+        form.pack(fill="x")
+        form.columnconfigure(0, weight=1, uniform="col")
+        form.columnconfigure(1, weight=1, uniform="col")
 
         self.name_var = tk.StringVar()
-        self.name_entry = ttk.Entry(card, textvariable=self.name_var,
-                                    style="Field.TEntry", font=(FONT, 10))
-        self.name_entry.grid(row=3, column=0, sticky="ew", padx=(20, 10))
-
+        self.category_var = tk.StringVar(value=CATEGORIES[0])
+        self.size_var = tk.StringVar(value="M")
+        self.color_var = tk.StringVar()
+        self.price_var = tk.StringVar()
         self.qty_var = tk.StringVar()
-        self.qty_entry = ttk.Entry(card, textvariable=self.qty_var,
-                                   style="Field.TEntry", font=(FONT, 10))
-        self.qty_entry.grid(row=3, column=1, sticky="ew", padx=(0, 10))
+        self.price_var.trace_add("write", self.validate_numbers)
+        self.qty_var.trace_add("write", self.validate_numbers)
 
-        buttons = tk.Frame(card, bg=CARD)
-        buttons.grid(row=3, column=2, padx=(0, 20))
-        ttk.Button(buttons, text="Add via API", style="Primary.TButton",
-                   command=self.add_item).pack(side="left")
-        ttk.Button(buttons, text="Clear", style="Secondary.TButton",
-                   command=self.clear_form).pack(side="left", padx=(8, 0))
+        self._label(form, "PRODUCT NAME", 0, 0)
+        ttk.Entry(form, textvariable=self.name_var).grid(
+            row=1, column=0, sticky="ew", padx=(0, 10), pady=(0, 10))
+        self._label(form, "COLOR", 0, 1)
+        ttk.Entry(form, textvariable=self.color_var).grid(
+            row=1, column=1, sticky="ew", padx=(10, 0), pady=(0, 10))
 
-        # Red messages under each field (empty text = nothing visible)
-        self.name_error_lbl = tk.Label(card, text="", fg=DANGER_TEXT, bg=CARD,
-                                       font=(FONT, 9), anchor="w")
-        self.name_error_lbl.grid(row=4, column=0, sticky="w", padx=20, pady=(3, 14))
-        self.validation_lbl = tk.Label(card, text="", fg=DANGER_TEXT, bg=CARD,
-                                       font=(FONT, 9), anchor="w")
-        self.validation_lbl.grid(row=4, column=1, sticky="w", pady=(3, 14))
+        self._label(form, "CATEGORY", 2, 0)
+        ttk.Combobox(form, textvariable=self.category_var, values=CATEGORIES,
+                     state="readonly").grid(
+            row=3, column=0, sticky="ew", padx=(0, 10), pady=(0, 10))
+        self._label(form, "SIZE", 2, 1)
+        ttk.Combobox(form, textvariable=self.size_var, values=SIZES,
+                     state="readonly").grid(
+            row=3, column=1, sticky="ew", padx=(10, 0), pady=(0, 10))
 
-        # 3. Real-Time Validation (trace_add): runs every time the text changes
-        self.qty_var.trace_add("write", self.validate_quantity)
-        self.name_var.trace_add("write", self.clear_name_error)
+        self._label(form, "PRICE (PHP)", 4, 0)
+        ttk.Entry(form, textvariable=self.price_var).grid(
+            row=5, column=0, sticky="ew", padx=(0, 10), pady=(0, 6))
+        self._label(form, "STOCK", 4, 1)
+        ttk.Entry(form, textvariable=self.qty_var).grid(
+            row=5, column=1, sticky="ew", padx=(10, 0), pady=(0, 6))
 
-        # Pressing Enter inside either box does the same as the Add button
-        self.name_entry.bind("<Return>", lambda event: self.add_item())
-        self.qty_entry.bind("<Return>", lambda event: self.add_item())
+        self.validation_lbl = ttk.Label(card, text="", style="Error.TLabel")
+        self.validation_lbl.pack(anchor="w", pady=(0, 6))
 
-    def build_list(self):
-        card = tk.Frame(self.root, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
-        card.grid(row=3, column=0, sticky="nsew", padx=24, pady=16)
-        card.grid_columnconfigure(0, weight=1)
-        card.grid_rowconfigure(2, weight=1)
+        ttk.Button(card, text="Add to Catalog",
+                   command=self.add_product).pack(fill="x")
 
-        head = tk.Frame(card, bg=CARD)
-        head.grid(row=0, column=0, columnspan=2, sticky="ew")
-        tk.Label(head, text="Inventory Records", font=(FONT, 12, "bold"), bg=CARD,
-                 fg=TEXT).pack(side="left", padx=20, pady=14)
-        self.count_lbl = tk.Label(head, text="", font=(FONT, 9), bg=CARD, fg=MUTED)
-        self.count_lbl.pack(side="right", padx=20)
-        tk.Frame(card, bg=BORDER, height=1).grid(row=1, column=0, columnspan=2, sticky="ew")
+        # 4. Catalog list (scrollable) with dynamic lambda delete buttons
+        header = ttk.Frame(self.root)
+        header.pack(fill="x", padx=24, pady=(14, 4))
+        ttk.Label(header, text="Store Catalog", style="Heading.TLabel").pack(side="left")
+        self.count_lbl = ttk.Label(header, text="", foreground=TEXT_SOFT)
+        self.count_lbl.pack(side="right")
 
-        # A scrollable area = Canvas + Scrollbar + a Frame placed inside the Canvas
-        self.canvas = tk.Canvas(card, bg=CARD, highlightthickness=0)
-        self.scrollbar = ttk.Scrollbar(card, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        self.canvas.grid(row=2, column=0, sticky="nsew")
-        self.scrollbar.grid(row=2, column=1, sticky="ns")
+        wrap = ttk.Frame(self.root)
+        wrap.pack(fill="both", expand=True, padx=24, pady=(0, 18))
+        self.canvas = tk.Canvas(wrap, bg=PINK_SOFT, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(wrap, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
 
-        # 4. Data Display & Dynamic Lambda Delete Buttons
-        self.list_frame = tk.Frame(self.canvas, bg=CARD)
-        self.list_window = self.canvas.create_window((0, 0), window=self.list_frame, anchor="nw")
-        # When the rows change size, tell the canvas how far it can scroll
-        self.list_frame.bind("<Configure>", lambda event: self.canvas.configure(
-            scrollregion=self.canvas.bbox("all")))
-        # When the window is resized, stretch the rows to the canvas width
-        self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(
-            self.list_window, width=event.width))
-        self.root.bind_all("<MouseWheel>", self.on_mousewheel)
+        self.list_frame = ttk.Frame(self.canvas)
+        self.list_window = self.canvas.create_window(
+            (0, 0), window=self.list_frame, anchor="nw")
+        self.list_frame.bind(
+            "<Configure>",
+            lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind(
+            "<Configure>",
+            lambda e: self.canvas.itemconfigure(self.list_window, width=e.width))
+        self.canvas.bind_all("<MouseWheel>", self.on_mousewheel)
 
-    def build_status_bar(self):
-        bar = tk.Frame(self.root, bg=SECONDARY)
-        bar.grid(row=4, column=0, sticky="ew")
-        self.status_var = tk.StringVar()
-        self.status_lbl = tk.Label(bar, textvariable=self.status_var, font=(FONT, 9),
-                                   bg=SECONDARY, fg=TEXT, anchor="w")
-        self.status_lbl.pack(fill="x", padx=24, pady=6)
-        self.set_status("Ready.")
+        self.fetch_products()
 
-    # ------------------------------------------------------------------
-    # SMALL HELPERS
-    # ------------------------------------------------------------------
-    def set_status(self, text, kind="info"):
-        # kind: "info" (gray), "success" (green) or "error" (red)
-        colors = {"info": (SECONDARY, TEXT),
-                  "success": (SUCCESS_BG, SUCCESS_TEXT),
-                  "error": (DANGER_BG, DANGER_TEXT)}
-        bg, fg = colors[kind]
-        self.status_var.set(text)
-        self.status_lbl.config(bg=bg, fg=fg)
-        self.status_lbl.master.config(bg=bg)
+    # ---------- styling helpers ----------
+    def setup_styles(self):
+        s = ttk.Style()
+        s.theme_use("clam")
+        self.root.option_add("*TCombobox*Listbox.background", WHITE)
+        self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", PINK)
+        self.root.option_add("*TCombobox*Listbox.selectForeground", WHITE)
+
+        s.configure("TFrame", background=PINK_SOFT)
+        s.configure("Card.TFrame", background=WHITE)
+        s.configure("TLabel", background=PINK_SOFT, foreground=TEXT, font=(FONT, 10))
+        s.configure("Heading.TLabel", background=PINK_SOFT, foreground=BLUE,
+                    font=("Georgia", 15, "bold"))
+        s.configure("CardHeading.TLabel", background=WHITE, foreground=BLUE,
+                    font=("Georgia", 15, "bold"))
+        s.configure("Field.TLabel", background=WHITE, foreground=BLUE,
+                    font=(FONT, 8, "bold"))
+        s.configure("Error.TLabel", background=WHITE, foreground=RED,
+                    font=(FONT, 9))
+        s.configure("RowTitle.TLabel", background=WHITE, foreground=TEXT,
+                    font=(FONT, 11, "bold"))
+        s.configure("RowSub.TLabel", background=WHITE, foreground=TEXT_SOFT,
+                    font=(FONT, 9))
+
+        s.configure("TEntry", fieldbackground="#fffafc", foreground=TEXT,
+                    bordercolor=PINK_LINE, lightcolor=PINK_LINE,
+                    darkcolor=PINK_LINE, padding=6)
+        s.map("TEntry", bordercolor=[("focus", PINK)],
+              lightcolor=[("focus", PINK)], darkcolor=[("focus", PINK)])
+        s.configure("TCombobox", fieldbackground="#fffafc", background=BLUE_SOFT,
+                    foreground=TEXT, bordercolor=PINK_LINE, lightcolor=PINK_LINE,
+                    darkcolor=PINK_LINE, arrowcolor=BLUE, padding=6)
+        s.map("TCombobox", fieldbackground=[("readonly", "#fffafc")],
+              bordercolor=[("focus", PINK)])
+
+        s.configure("TButton", background=BLUE, foreground=WHITE, borderwidth=0,
+                    padding=(14, 8), font=(FONT, 10, "bold"), focuscolor=BLUE)
+        s.map("TButton", background=[("active", BLUE_DARK)])
+        s.configure("Danger.TButton", background=RED_BG, foreground=RED,
+                    padding=(12, 5), font=(FONT, 9, "bold"), focuscolor=RED_BG)
+        s.map("Danger.TButton", background=[("active", RED)],
+              foreground=[("active", WHITE)])
+
+        s.configure("TScrollbar", background=PINK_LINE, troughcolor=PINK_SOFT,
+                    bordercolor=PINK_SOFT, arrowcolor=BLUE)
+
+    def _label(self, parent, text, row, col):
+        pad = (0, 10) if col == 0 else (10, 0)
+        ttk.Label(parent, text=text, style="Field.TLabel").grid(
+            row=row, column=col, sticky="w", padx=pad, pady=(0, 3))
 
     def on_mousewheel(self, event):
-        # Scroll the list only when the mouse pointer is over it
-        widget = self.root.winfo_containing(event.x_root, event.y_root)
-        over_list = widget is not None and (
-            widget == self.canvas or str(widget).startswith(str(self.canvas) + "."))
-        if over_list and self.list_frame.winfo_height() > self.canvas.winfo_height():
-            self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
-    @staticmethod
-    def name_problem(name):
-        if not name:
-            return "Item name cannot be empty."
-        if len(name) > MAX_NAME_LENGTH:
-            return f"Item name must be {MAX_NAME_LENGTH} characters or fewer."
-        return ""
-
-    @staticmethod
-    def quantity_problem(val):
-        if not val:
-            return "Quantity is required."
-        if val.startswith("-") and val[1:].isascii() and val[1:].isdigit():
-            return "Quantity cannot be negative."
-        if not (val.isascii() and val.isdigit()):
-            return "Quantity must be a whole number (digits only)."
-        if int(val) > MAX_QUANTITY:
-            return f"Quantity cannot be more than {MAX_QUANTITY:,}."
-        return ""
-
-    @staticmethod
-    def api_error_text(error):
-        # If Django sent back {"error": "..."} show that text; otherwise the plain error.
-        # (Note: "is not None" is needed because a failed Response counts as False.)
-        response = getattr(error, "response", None)
-        if response is not None:
-            try:
-                data = response.json()
-                if isinstance(data, dict) and "error" in data:
-                    return str(data["error"])
-            except ValueError:
-                pass
-        return str(error)
-
-    def clear_name_error(self, *args):
-        self.name_error_lbl.config(text="")
-        self.name_entry.configure(style="Field.TEntry")
-
-    def clear_form(self):
-        self.name_var.set("")
-        self.qty_var.set("")
-        self.name_error_lbl.config(text="")
-        self.validation_lbl.config(text="")
-        self.name_entry.focus_set()
-
-    # ------------------------------------------------------------------
-    # ORIGINAL FUNCTIONS (same names, same API behavior)
-    # ------------------------------------------------------------------
-    def validate_quantity(self, *args):
-        val = self.qty_var.get().strip()
-        problem = self.quantity_problem(val)
-        if val and problem:
-            self.validation_lbl.config(text=problem)
-            self.qty_entry.configure(style="Invalid.TEntry")
-        else:
-            self.validation_lbl.config(text="")
-            self.qty_entry.configure(style="Field.TEntry")
+    # ---------- logic ----------
+    def validate_numbers(self, *args):
+        price = self.price_var.get()
+        qty = self.qty_var.get()
+        msg = ""
+        try:
+            if price and float(price) < 0:
+                msg = "Price cannot be negative."
+        except ValueError:
+            msg = "Price must be a number."
+        if not msg and qty and not qty.isdigit():
+            msg = "Stock must be a positive whole number."
+        self.validation_lbl.config(text=msg)
 
     def open_about_window(self):
         # Toplevel child window
         top = tk.Toplevel(self.root)
         top.title("System Info")
-        top.geometry("360x200")
-        top.configure(bg=CARD)
-        top.resizable(False, False)
-        top.transient(self.root)
-        tk.Label(top, text="Integrated Full-Stack System\nConnected to Django REST Endpoint",
-                 font=(FONT, 11, "bold"), bg=CARD, fg=TEXT, justify="center").pack(pady=(26, 6))
-        tk.Label(top, text=API_URL, font=(FONT, 9), bg=CARD, fg=MUTED).pack()
-        ttk.Button(top, text="Close", style="Secondary.TButton",
-                   command=top.destroy).pack(pady=20)
+        top.geometry("360x150")
+        top.configure(bg=PINK_SOFT)
+        ttk.Label(top, text="Threadline Clothing Co.",
+                  style="Heading.TLabel").pack(pady=(24, 6))
+        ttk.Label(top, text="Connected to Django REST Endpoint").pack()
 
-    def show_list_message(self, title, hint, error=False):
-        # Message shown inside the list card (empty inventory or no connection)
-        box = tk.Frame(self.list_frame, bg=CARD)
-        box.pack(fill="x", pady=40)
-        tk.Label(box, text=title, font=(FONT, 11, "bold"), bg=CARD,
-                 fg=DANGER_TEXT if error else TEXT).pack()
-        tk.Label(box, text=hint, font=(FONT, 9), bg=CARD, fg=MUTED).pack(pady=(4, 0))
-
-    def add_row(self, item):
-        out_of_stock = item["quantity"] <= 0
-        row = tk.Frame(self.list_frame, bg=CARD)
-        row.pack(fill="x")
-
-        inner = tk.Frame(row, bg=CARD)
-        inner.pack(fill="x", padx=20, pady=10)
-        inner.grid_columnconfigure(0, weight=1)
-
-        tk.Label(inner, text=item["name"], font=(FONT, 10, "bold"), bg=CARD,
-                 fg=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
-        tk.Label(inner, text=f"ID {item['id']}", font=(FONT, 8), bg=CARD,
-                 fg=MUTED, anchor="w").grid(row=1, column=0, sticky="w")
-
-        qty = item["quantity"]
-        tk.Label(inner, text=f"{qty:,} unit{'s' if qty != 1 else ''}", font=(FONT, 10),
-                 bg=CARD, fg=TEXT).grid(row=0, column=1, rowspan=2, padx=16)
-        tk.Label(inner, text="Out of Stock" if out_of_stock else "In Stock",
-                 font=(FONT, 8, "bold"), padx=10, pady=2,
-                 bg=DANGER_BG if out_of_stock else SUCCESS_BG,
-                 fg=DANGER_TEXT if out_of_stock else SUCCESS_TEXT).grid(
-            row=0, column=2, rowspan=2, padx=(0, 16))
-
-        # lambda callback passing specific item ID
-        ttk.Button(
-            inner, text="Delete", style="Danger.TButton",
-            command=lambda i=item['id']: self.delete_item(i)
-        ).grid(row=0, column=3, rowspan=2)
-
-        tk.Frame(row, bg=BORDER, height=1).pack(fill="x")
-
-    def fetch_items(self, notice=None):
-        self.set_status("Refreshing data...", "info")
-        self.root.update_idletasks()  # show the message before we wait for the server
-
+    def fetch_products(self):
         for widget in self.list_frame.winfo_children():
             widget.destroy()
 
         try:
             response = requests.get(API_URL, timeout=5)
             response.raise_for_status()
-            items = response.json().get("items", [])
+            products = response.json().get("products", [])
 
-            self.items_by_id = {item["id"]: item["name"] for item in items}
-            self.total_items_var.set(f"{len(items):,}")
-            self.total_qty_var.set(f"{sum(item['quantity'] for item in items):,}")
-            self.count_lbl.config(text=f"{len(items)} record{'s' if len(items) != 1 else ''}")
+            for p in products:
+                low = p["quantity"] <= LOW_STOCK_LIMIT
+                edge = tk.Frame(self.list_frame, bg=RED if low else BLUE)  # accent edge
+                edge.pack(fill="x", pady=4)
+                row = ttk.Frame(edge, style="Card.TFrame", padding=(14, 10))
+                row.pack(fill="x", padx=(5, 0))
 
-            if not items:
-                self.show_list_message("No items yet",
-                                       "Add your first item using the form above.")
-            for item in items:
-                self.add_row(item)
+                # delete button first so it sits at the far right
+                # lambda callback passing specific product ID
+                ttk.Button(
+                    row, text="Delete", style="Danger.TButton",
+                    command=lambda i=p['id']: self.delete_product(i)
+                ).pack(side="right")
 
-            if notice:
-                self.set_status(notice, "success")
-            else:
-                self.set_status(f"Loaded {len(items)} item{'s' if len(items) != 1 else ''}.",
-                                "info")
+                badge_text = f"Stock: {p['quantity']}" + ("  •  LOW" if low else "")
+                tk.Label(row, text=badge_text,
+                         bg=RED_BG if low else BLUE_SOFT,
+                         fg=RED if low else BLUE,
+                         font=(FONT, 9, "bold"), padx=10, pady=3
+                         ).pack(side="right", padx=12)
+
+                info = ttk.Frame(row, style="Card.TFrame")
+                info.pack(side="left", fill="x", expand=True)
+                ttk.Label(info, text=p["name"], style="RowTitle.TLabel").pack(anchor="w")
+                ttk.Label(
+                    info,
+                    text=(f"{p['category'].title()}  •  {p['color']} / {p['size']}"
+                          f"  •  PHP {p['price']:,.2f}"),
+                    style="RowSub.TLabel").pack(anchor="w")
+
+            if not products:
+                ttk.Label(self.list_frame, text="No products yet.").pack(pady=10)
+            self.count_lbl.config(text=f"{len(products)} item(s)")
 
         except requests.exceptions.RequestException as e:
-            self.items_by_id = {}
-            self.total_items_var.set("-")
-            self.total_qty_var.set("-")
-            self.count_lbl.config(text="")
-            self.show_list_message(
-                "Can't reach the Django server",
-                "Start it with: python manage.py runserver   then click Refresh Data.",
-                error=True)
-            self.set_status(f"Connection failed: {e}", "error")
+            messagebox.showerror("Connection Error",
+                                 f"Failed to reach Django server:\n{e}")
 
-    def add_item(self):
+    def add_product(self):
         name = self.name_var.get().strip()
-        qty_text = self.qty_var.get().strip()
-
-        # Check both fields first and show red messages under the bad ones
-        name_problem = self.name_problem(name)
-        qty_problem = self.quantity_problem(qty_text)
-        self.name_error_lbl.config(text=name_problem)
-        self.name_entry.configure(style="Invalid.TEntry" if name_problem else "Field.TEntry")
-        self.validation_lbl.config(text=qty_problem)
-        self.qty_entry.configure(style="Invalid.TEntry" if qty_problem else "Field.TEntry")
-        if name_problem or qty_problem:
-            self.set_status("Please fix the highlighted field and try again.", "error")
-            (self.name_entry if name_problem else self.qty_entry).focus_set()
-            return
-
+        color = self.color_var.get().strip()
         try:
-            qty = int(qty_text)  # Specific ValueError check
+            if not name:
+                raise ValueError("Product name cannot be empty.")
+            if not color:
+                raise ValueError("Color cannot be empty.")
+            price = float(self.price_var.get())  # Specific ValueError checks
+            qty = int(self.qty_var.get())
+            if price < 0 or qty < 0:
+                raise ValueError("Price and stock cannot be negative.")
 
-            response = requests.post(
-                API_URL, json={"name": name, "quantity": qty}, timeout=5)
+            payload = {
+                "name": name,
+                "category": self.category_var.get(),
+                "size": self.size_var.get(),
+                "color": color,
+                "price": price,
+                "quantity": qty,
+            }
+            response = requests.post(API_URL, json=payload, timeout=5)
             response.raise_for_status()
 
+            messagebox.showinfo("Success", "Product added to the catalog.")
             self.name_var.set("")
+            self.color_var.set("")
+            self.price_var.set("")
             self.qty_var.set("")
-            self.name_entry.focus_set()
-            self.fetch_items(notice=f"Added '{name}' (quantity {qty}) to the central database.")
+            self.fetch_products()
 
         except ValueError as ve:
             messagebox.showwarning("Invalid Input", str(ve))
-        except requests.exceptions.RequestException as err:
-            messagebox.showerror("API Error",
-                                 f"Server error:\n{self.api_error_text(err)}")
-            self.set_status("Could not add the item.", "error")
+        except requests.exceptions.RequestException as re:
+            messagebox.showerror("API Error", f"Server error:\n{re}")
 
-    def delete_item(self, item_id):
-        name = self.items_by_id.get(item_id)
-        label = f"'{name}' (ID {item_id})" if name else f"item ID {item_id}"
-        if not messagebox.askyesno("Confirm Delete", f"Delete {label}?"):
+    def delete_product(self, product_id):
+        if not messagebox.askyesno("Confirm Delete", f"Delete product ID {product_id}?"):
             return
         try:
             response = requests.delete(
-                f"{API_URL}delete/{item_id}/", timeout=5)
+                f"{API_URL}delete/{product_id}/", timeout=5)
             response.raise_for_status()
-            self.fetch_items(notice=f"Deleted {label}.")
+            self.fetch_products()
         except requests.exceptions.RequestException as e:
-            messagebox.showerror(
-                "Delete Error", f"Could not delete item:\n{self.api_error_text(e)}")
-            self.set_status("Could not delete the item.", "error")
+            messagebox.showerror("Delete Error", f"Could not delete product:\n{e}")
 
 
 if __name__ == "__main__":
