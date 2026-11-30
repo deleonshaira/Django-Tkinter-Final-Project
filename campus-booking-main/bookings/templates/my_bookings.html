@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}My Bookings — CampusReserve{% endblock %}
+{% block nav_bookings %}active{% endblock %}
+
+{% block extra_css %}
+<style>
+  .panel-card {
+    background: #ffffff;
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+    box-shadow: var(--shadow-card);
+  }
+
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .data-table th {
+    text-align: left;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-light);
+  }
+
+  .data-table td {
+    padding: 12px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+  <div class="panel-card">
+    <h2 style="font-size:16px;font-weight:700;margin-bottom:12px;">My Bookings</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Room</th>
+          <th>Date</th>
+          <th>Time</th>
+          <th>Event / Purpose</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for booking in bookings %}
+          <tr>
+            <td>{{ booking.room.name }}</td>
+            <td>{{ booking.date }}</td>
+            <td>{{ booking.start_time }} - {{ booking.end_time }}</td>
+            <td>{{ booking.title|default:booking.purpose }}</td>
+            <td>{{ booking.status|default:"Confirmed" }}</td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="5" style="color:var(--text-muted);">No bookings found yet.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

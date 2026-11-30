@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="card">
+<h2>Social Hall requests awaiting clearance</h2>
+{% for b in bookings %}
+  <div class="card" style="border:1px solid #e3e6f3">
+    <strong>{{ b.purpose }}</strong> &middot; {{ b.date }} {{ b.start_time|time:"H:i" }}&ndash;{{ b.end_time|time:"H:i" }}
+    &middot; {{ b.attendees }} people &middot; requested by {{ b.requested_by.username }}
+    <form method="post" style="margin-top:8px">{% csrf_token %}
+      <input name="remarks" placeholder="Remarks (required to reject)">
+      <button class="btn green small" formaction="{% url 'clearance_action' b.id 'clear' %}">Clear</button>
+      <button class="btn red small" formaction="{% url 'clearance_action' b.id 'reject' %}">Reject</button>
+    </form>
+  </div>
+{% empty %}<p>Nothing waiting for you.</p>{% endfor %}
+</div>
+{% endblock %}

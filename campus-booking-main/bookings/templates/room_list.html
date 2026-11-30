@@ -1,0 +1,350 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Dashboard — CampusReserve{% endblock %}
+{% block nav_dashboard %}active{% endblock %}
+
+{% block extra_css %}
+<style>
+  .timeline-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .timeline-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .section-heading {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
+  }
+
+  .section-sub {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  .swatch-occupied { background: var(--slot-occupied); }
+  .swatch-available { background: var(--slot-available); }
+  .swatch-booked { background: var(--slot-booked); }
+
+  .timeline-track {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr 1.45fr 1fr 1.45fr 1fr;
+    gap: 8px;
+    align-items: center;
+    padding: 4px 0;
+  }
+
+  .slot-pill {
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: #ffffff;
+    white-space: nowrap;
+    padding: 0 8px;
+  }
+
+  .slot-occupied { background: var(--slot-occupied); }
+  .slot-available { background: var(--slot-available); }
+  .slot-booked { background: var(--slot-booked); }
+
+  .rooms-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .rooms-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+  }
+
+  .room-card {
+    background: #ffffff;
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .room-thumb {
+    width: 100%;
+    height: 126px;
+    object-fit: cover;
+    background: #e8eef5;
+    display: block;
+  }
+
+  .room-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+  }
+
+  .room-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .room-meta {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .room-equip {
+    font-size: 12px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .room-footer {
+    margin-top: auto;
+    padding-top: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .status-available {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--status-green);
+  }
+
+  .status-booked {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--status-red);
+  }
+
+  .table-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border-top: 1px solid var(--border-light);
+  }
+
+  table.bookings-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .bookings-table th {
+    text-align: left;
+    padding: 11px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-light);
+  }
+
+  .bookings-table td {
+    padding: 11px 12px;
+    color: var(--text-primary);
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .bookings-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  @media (max-width: 1024px) {
+    .rooms-grid {
+      grid-template-columns: 1fr;
+    }
+    .timeline-track {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+  <section class="timeline-section">
+    <div class="timeline-header">
+      <div>
+        <h2 class="section-heading">Booking Calendar Preview</h2>
+        <p class="section-sub">for the week of April 21-26</p>
+      </div>
+      <div class="legend">
+        <span class="legend-item"><span class="legend-swatch swatch-occupied"></span> Occupied</span>
+        <span class="legend-item"><span class="legend-swatch swatch-available"></span> Available</span>
+        <span class="legend-item"><span class="legend-swatch swatch-booked"></span> Booked Time</span>
+      </div>
+    </div>
+
+    <div class="timeline-track">
+      <div class="slot-pill slot-occupied"></div>
+      <div class="slot-pill slot-available"></div>
+      <div class="slot-pill slot-booked">Booked 9-12 PM</div>
+      <div class="slot-pill slot-available"></div>
+      <div class="slot-pill slot-booked">Booked 9-12 PM</div>
+      <div class="slot-pill slot-booked">Booked 9-12 PM</div>
+    </div>
+  </section>
+
+  <section class="rooms-section">
+    <h2 class="section-heading">Available Rooms for Today (10:00 AM - 12:00 PM)</h2>
+
+    <div class="rooms-grid">
+      {% if rooms %}
+        {% for room in rooms|slice:":3" %}
+          <article class="room-card">
+            <img
+              class="room-thumb"
+              src="{% if room.image %}{{ room.image.url }}{% else %}https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=700&q=80{% endif %}"
+              alt="{{ room.name }}"
+            />
+            <div class="room-body">
+              <h3 class="room-title">{{ forloop.counter }}. {{ room.name }}</h3>
+              <p class="room-meta">Capacity: {{ room.capacity|default:28 }} room</p>
+              <p class="room-equip">▭ {{ room.equipment|default:"Projector, Whiteboard" }}</p>
+              <div class="room-footer">
+                {% if room.is_available|default:True %}
+                  <span class="status-available">Available</span>
+                {% else %}
+                  <span class="status-booked">Booked until 1 PM</span>
+                {% endif %}
+                <a href="{% url 'my_bookings' %}?room={{ room.pk }}" class="btn-primary">Book Now</a>
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+      {% else %}
+        <article class="room-card">
+          <img class="room-thumb" src="https://images.unsplash.com/photo-1580582932707-520aed937b7b?auto=format&fit=crop&w=700&q=80" alt="Science Center 101" />
+          <div class="room-body">
+            <h3 class="room-title">1. Science Center 101</h3>
+            <p class="room-meta">Capacity: 28 room</p>
+            <p class="room-equip">▭ Projector, Whiteboard</p>
+            <div class="room-footer">
+              <span class="status-available">Available</span>
+              <a href="{% url 'my_bookings' %}" class="btn-primary">Book Now</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="room-card">
+          <img class="room-thumb" src="https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&w=700&q=80" alt="Library Group Study 3A" />
+          <div class="room-body">
+            <h3 class="room-title">2. Library Group Study 3A</h3>
+            <p class="room-meta">Capacity: 28 room</p>
+            <p class="room-equip">▭ Projector, whiteboard</p>
+            <div class="room-footer">
+              <span class="status-booked">Booked until 1 PM</span>
+              <a href="{% url 'my_bookings' %}" class="btn-primary">Book Now</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="room-card">
+          <img class="room-thumb" src="https://images.unsplash.com/photo-1505373877841-8d25f7d46678?auto=format&fit=crop&w=700&q=80" alt="Auditorium 205" />
+          <div class="room-body">
+            <h3 class="room-title">3. Auditorium 205</h3>
+            <p class="room-meta">Capacity: 28 room</p>
+            <p class="room-equip">▭ Projector, Whiteboard</p>
+            <div class="room-footer">
+              <span class="status-booked">Booked until 1 PM</span>
+              <a href="{% url 'my_bookings' %}" class="btn-primary">Book Now</a>
+            </div>
+          </div>
+        </article>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="table-section">
+    <h2 class="section-heading">Upcoming Bookings</h2>
+    <div class="table-wrap">
+      <table class="bookings-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Capacity</th>
+            <th>Time</th>
+            <th>Room</th>
+            <th>Event</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if upcoming_bookings %}
+            {% for b in upcoming_bookings %}
+              <tr>
+                <td>{{ b.date }}</td>
+                <td>{{ b.room.capacity|default:12 }}</td>
+                <td>{{ b.start_time }} - {{ b.end_time }}</td>
+                <td>{{ b.room.name }}</td>
+                <td>{{ b.title|default:b.purpose }}</td>
+              </tr>
+            {% endfor %}
+          {% else %}
+            <tr>
+              <td>Date: 23, 2023</td>
+              <td>12</td>
+              <td>9-00 - 70 PM</td>
+              <td>Science</td>
+              <td>Occupus a hhd is reservation</td>
+            </tr>
+            <tr>
+              <td>Date: 23, 2023</td>
+              <td>16</td>
+              <td>10:00 - 110 PM</td>
+              <td>Library/ium 205</td>
+              <td>Occupus a khd is reservation</td>
+            </tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

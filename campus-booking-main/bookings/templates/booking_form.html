@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block title %}Book a Room — CampusReserve{% endblock %}
+{% block nav_rooms %}active{% endblock %}
+
+{% block extra_css %}
+<style>
+  .form-card {
+    background: #ffffff;
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+    box-shadow: var(--shadow-card);
+    max-width: 680px;
+  }
+
+  .form-card h2 {
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 16px;
+  }
+
+  .form-card p {
+    margin-bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .form-card input,
+  .form-card select,
+  .form-card textarea {
+    padding: 9px 12px;
+    border: 1px solid var(--border-light);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 13.5px;
+    color: var(--text-primary);
+    background: #fafcff;
+  }
+
+  .form-card input:focus,
+  .form-card select:focus,
+  .form-card textarea:focus {
+    outline: none;
+    border-color: var(--active-blue);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+  <div class="form-card">
+    <h2>Reserve Campus Room{% if room %} — {{ room.name }}{% endif %}</h2>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit" class="btn-primary">Confirm Booking</button>
+    </form>
+  </div>
+{% endblock %}
